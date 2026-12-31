@@ -1,0 +1,17 @@
+name: truncgil_uxigl
+description: "uxiGL (Liquid Glass x Dynamic Tonal) design system for Flutter: design tokens, theme presets and accessible widgets."
+version: 0.0.1
+repository: https://github.com/umitunc/uxigl-flutter
+
+environment:
+  sdk: ^3.5.0
+  flutter: ">=3.24.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
