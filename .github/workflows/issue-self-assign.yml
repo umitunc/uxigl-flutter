@@ -1,0 +1,110 @@
+name: Issue Self-Assign
+
+on:
+  issue_comment:
+    types: [created]
+
+permissions:
+  issues: write
+
+jobs:
+  handle-command:
+    if: |
+      !github.event.issue.pull_request &&
+      github.event.sender.type != 'Bot' &&
+      (
+        startsWith(github.event.comment.body, '/assign') ||
+        startsWith(github.event.comment.body, '/claim') ||
+        startsWith(github.event.comment.body, '/unassign')
+      )
+    runs-on: ubuntu-latest
+    steps:
+      - name: Process /assign or /unassign command
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const MAX_ACTIVE_ISSUES = 2;
+            const { owner, repo } = context.repo;
+            const issue = context.payload.issue;
+            const commenter = context.payload.comment.user.login;
+            const firstToken = context.payload.comment.body.trim().split(/\s+/)[0].toLowerCase();
+
+            const reply = (body) =>
+              github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: issue.number,
+                body,
+              });
+
+            const currentAssignees = (issue.assignees || []).map((a) => a.login);
+
+            if (firstToken === '/assign' || firstToken === '/claim') {
+              if (issue.state !== 'open') {
+                await reply(`@${commenter} Bu görev zaten kapalı olduğu için atanamaz.`);
+                return;
+              }
+
+              if (currentAssignees.includes(commenter)) {
+                await reply(`@${commenter} Bu görev zaten size atanmış.`);
+                return;
+              }
+
+              if (currentAssignees.length > 0) {
+                const list = currentAssignees.map((u) => `@${u}`).join(', ');
+                await reply(
+                  `@${commenter} Bu görev şu anda ${list} kullanıcısına atanmış. Lütfen [uxiGL Flutter Kanban Board](https://github.com/users/umitunc/projects/5) üzerinden başka bir açık görev seçin.`
+                );
+                return;
+              }
+
+              const openAssigned = await github.rest.issues.listForRepo({
+                owner,
+                repo,
+                state: 'open',
+                assignee: commenter,
+                per_page: MAX_ACTIVE_ISSUES + 1,
+              });
+              const activeIssues = openAssigned.data.filter((item) => !item.pull_request);
+
+              if (activeIssues.length >= MAX_ACTIVE_ISSUES) {
+                const links = activeIssues.map((item) => `#${item.number}`).join(', ');
+                await reply(
+                  `@${commenter} Üzerinizde zaten ${activeIssues.length} aktif görev var (${links}). Yeni görev almadan önce birini tamamlayın veya \`/unassign\` ile bırakın.`
+                );
+                return;
+              }
+
+              await github.rest.issues.addAssignees({
+                owner,
+                repo,
+                issue_number: issue.number,
+                assignees: [commenter],
+              });
+
+              await reply(
+                `Görev @${commenter} kullanıcısına atandı! Kolay gelsin.\n\n` +
+                  `- Gereksinimler için [docs/REQUIREMENTS.md](https://github.com/${owner}/${repo}/blob/main/docs/REQUIREMENTS.md) dosyasını takip edin.\n` +
+                  `- Kanban panosunun otomatik güncellenmesi için Pull Request açıklamasında \`Closes #${issue.number}\` yazın.\n` +
+                  `- Görev üzerinde devam edemeyecekseniz \`/unassign\` yorumuyla görevi serbest bırakabilirsiniz.`
+              );
+              return;
+            }
+
+            if (firstToken === '/unassign') {
+              if (!currentAssignees.includes(commenter)) {
+                await reply(`@${commenter} Bu görev şu anda size atanmış değil.`);
+                return;
+              }
+
+              await github.rest.issues.removeAssignees({
+                owner,
+                repo,
+                issue_number: issue.number,
+                assignees: [commenter],
+              });
+
+              await reply(
+                `@${commenter} görevden çıkarıldı. Bu görev artık \`/assign\` komutuyla yeniden alınabilir.`
+              );
+            }
